@@ -3,8 +3,6 @@ on:
   workflow_dispatch:
   push:
     paths: ['.github/workflows/apk.yml']
-env:
-  SITE_URL: "https://sbsn53888-oss.github.io/nemune/"   # آدرس index.php روی هاست خودت
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,14 +24,15 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode 2; versionName '2.0' }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
           EOF
           cat > src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
-            <application android:label="درسنامه" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <application android:label="نمونه سوالات" android:supportsRtl="true"
+                android:theme="@android:style/Theme.Material.Light.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true"
                   android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter>
@@ -46,64 +45,349 @@ jobs:
           EOF
           cat > src/main/java/ir/darsnameh/app/MainActivity.java <<'EOF'
           package ir.darsnameh.app;
+
           import android.app.Activity;
-          import android.content.ClipData;
-          import android.content.Intent;
+          import android.content.*;
+          import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
           import android.net.Uri;
           import android.os.Bundle;
-          import android.webkit.*;
+          import android.text.*;
+          import android.view.*;
+          import android.view.animation.*;
+          import android.widget.*;
+          import org.json.*;
+          import java.io.*;
+          import java.net.*;
+          import java.util.*;
+          import java.util.concurrent.*;
 
           public class MainActivity extends Activity {
-            private WebView web;
-            private ValueCallback<Uri[]> callback;
+            static final String BASE = "https://sbsn53888-oss.github.io/nemune/";
+            static final int PURPLE = 0xFF6D28D9, INK = 0xFF1F1533, GRAY = 0xFF7C7591;
+            private final ExecutorService pool = Executors.newFixedThreadPool(3);
+            private final Map<String, Bitmap> images = new ConcurrentHashMap<>();
+            private JSONArray subjects = new JSONArray();
+            private JSONObject subject, post;
+            private SharedPreferences prefs;
+            private FrameLayout root;
 
             @Override protected void onCreate(Bundle state) {
               super.onCreate(state);
-              web = new WebView(this);
-              setContentView(web);
-              web.getSettings().setJavaScriptEnabled(true);
-              web.getSettings().setDomStorageEnabled(true);
-              web.setWebViewClient(new WebViewClient() {
-                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                  if (r.getUrl().getHost().equals(Uri.parse("__URL__").getHost())) return false;
-                  try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) { }
-                  return true;
-                }
-              });
-              web.setWebChromeClient(new WebChromeClient() {
-                @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
-                  if (callback != null) callback.onReceiveValue(null);
-                  callback = cb;
-                  Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-                  i.putExtra(Intent.EXTRA_MIME_TYPES, p.getAcceptTypes());
-                  i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-                  startActivityForResult(i, 1);
-                  return true;
-                }
-              });
-              web.loadUrl("__URL__");
+              getWindow().setStatusBarColor(0xFFFAF8FF);
+              getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+              prefs = getSharedPreferences("app", MODE_PRIVATE);
+              root = new FrameLayout(this);
+              root.setBackgroundColor(0xFFFAF8FF);
+              root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+              setContentView(root);
+              JSONArray saved = parse(prefs.getString("json", ""));
+              if (saved != null) subjects = saved;
+              show(0);
+              fetch();
             }
 
-            @Override protected void onActivityResult(int request, int result, Intent data) {
-              if (callback == null) return;
-              Uri[] files = null;
-              if (result == RESULT_OK && data != null) {
-                ClipData clip = data.getClipData();
-                if (clip != null) {
-                  files = new Uri[clip.getItemCount()];
-                  for (int n = 0; n < files.length; n++) files[n] = clip.getItemAt(n).getUri();
-                } else if (data.getData() != null) files = new Uri[] { data.getData() };
+            private JSONArray parse(String s) {
+              try { return new JSONObject(s).getJSONArray("subjects"); } catch (Exception e) { return null; }
+            }
+
+            private byte[] download(String address) throws IOException {
+              HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+              c.setConnectTimeout(15000);
+              c.setReadTimeout(15000);
+              try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                return out.toByteArray();
               }
-              callback.onReceiveValue(files);
-              callback = null;
+            }
+
+            private void fetch() {
+              pool.execute(() -> {
+                try {
+                  String s = new String(download(BASE + "content.json?t=" + System.currentTimeMillis()), "UTF-8");
+                  JSONArray fresh = parse(s);
+                  if (fresh == null || s.equals(prefs.getString("json", ""))) return;
+                  runOnUiThread(() -> {
+                    prefs.edit().putString("json", s).apply();
+                    subjects = fresh;
+                    if (subject != null) subject = find(subjects, subject.optString("id"));
+                    post = subject != null && post != null ? find(subject.optJSONArray("posts"), post.optString("id")) : null;
+                    show(0);
+                  });
+                } catch (Exception e) {
+                  runOnUiThread(() -> Toast.makeText(this, "به‌روزرسانی نشد؛ اینترنت را بررسی کن", Toast.LENGTH_SHORT).show());
+                }
+              });
+            }
+
+            private JSONObject find(JSONArray list, String id) {
+              for (int i = 0; i < list.length(); i++)
+                if (list.optJSONObject(i).optString("id").equals(id)) return list.optJSONObject(i);
+              return null;
+            }
+
+            private void image(String address, ImageView view) {
+              Bitmap ready = images.get(address);
+              if (ready != null) { view.setImageBitmap(ready); return; }
+              pool.execute(() -> {
+                try {
+                  byte[] data = download(address);
+                  BitmapFactory.Options o = new BitmapFactory.Options();
+                  o.inJustDecodeBounds = true;
+                  BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                  o.inSampleSize = 1;
+                  while (o.outWidth / o.inSampleSize > 1400) o.inSampleSize *= 2;
+                  o.inJustDecodeBounds = false;
+                  Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                  if (b == null) return;
+                  images.put(address, b);
+                  runOnUiThread(() -> {
+                    view.setImageBitmap(b);
+                    view.setAlpha(0f);
+                    view.animate().alpha(1f).setDuration(400);
+                  });
+                } catch (Exception e) { }
+              });
+            }
+
+            private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+            private TextView text(String s, int size, int color, boolean bold) {
+              TextView t = new TextView(this);
+              t.setText(s);
+              t.setTextSize(size);
+              t.setTextColor(color);
+              t.setLineSpacing(0, 1.3f);
+              if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+              return t;
+            }
+
+            private GradientDrawable box(int color, int radius) {
+              GradientDrawable g = new GradientDrawable();
+              g.setColor(color);
+              g.setCornerRadius(dp(radius));
+              return g;
+            }
+
+            private LinearLayout.LayoutParams wide() {
+              LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+              p.setMargins(0, dp(7), 0, dp(7));
+              return p;
+            }
+
+            private LinearLayout card(int orientation) {
+              LinearLayout l = new LinearLayout(this);
+              l.setOrientation(orientation);
+              l.setBackground(box(Color.WHITE, 22));
+              l.setElevation(dp(3));
+              l.setClipToOutline(true);
+              return l;
+            }
+
+            private void enter(View v, int index) {
+              v.setAlpha(0f);
+              v.setTranslationY(dp(50));
+              v.animate().alpha(1f).translationY(0).setStartDelay(Math.min(index, 8) * 70L)
+                  .setDuration(450).setInterpolator(new DecelerateInterpolator(2f));
+            }
+
+            private void press(View v, Runnable action) {
+              v.setOnTouchListener((w, e) -> {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) w.animate().setStartDelay(0).scaleX(.94f).scaleY(.94f).setDuration(100);
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)
+                  w.animate().setStartDelay(0).scaleX(1f).scaleY(1f).setDuration(250);
+                return false;
+              });
+              v.setOnClickListener(w -> action.run());
+            }
+
+            private void show(int direction) {
+              ScrollView page = new ScrollView(this);
+              page.setBackgroundColor(0xFFFAF8FF);
+              LinearLayout column = new LinearLayout(this);
+              column.setOrientation(LinearLayout.VERTICAL);
+              column.setPadding(dp(16), dp(16), dp(16), dp(40));
+              page.addView(column);
+              if (post != null) postPage(column);
+              else if (subject != null) subjectPage(column);
+              else home(column);
+              while (root.getChildCount() > 1) root.removeViewAt(0);
+              View old = root.getChildAt(0);
+              root.addView(page);
+              if (old == null) return;
+              if (direction == 0) { root.removeView(old); return; }
+              int width = root.getWidth();
+              page.setTranslationX(-direction * width);
+              page.animate().translationX(0).setDuration(350).setInterpolator(new DecelerateInterpolator(2f));
+              old.animate().translationX(direction * width * .3f).alpha(0f).setDuration(350)
+                  .withEndAction(() -> root.removeView(old));
+            }
+
+            private void header(LinearLayout column, String title) {
+              TextView back = text("→ برگشت", 16, PURPLE, true);
+              back.setPadding(0, dp(8), 0, dp(8));
+              press(back, this::onBackPressed);
+              column.addView(back, wide());
+              column.addView(text(title, 26, INK, true), wide());
+            }
+
+            private void row(LinearLayout column, JSONObject owner, JSONObject item, int index) {
+              LinearLayout r = card(LinearLayout.HORIZONTAL);
+              r.setPadding(dp(20), dp(22), dp(20), dp(22));
+              r.addView(text(item.optString("title"), 17, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
+              r.addView(text("‹", 22, PURPLE, true));
+              press(r, () -> { subject = owner; post = item; show(1); });
+              column.addView(r, wide());
+              enter(r, index);
+            }
+
+            private void home(LinearLayout column) {
+              TextView title = text("نمونه سوالات", 30, PURPLE, true);
+              title.setGravity(Gravity.CENTER);
+              column.addView(title, wide());
+              title.setScaleX(.7f);
+              title.setScaleY(.7f);
+              title.animate().scaleX(1f).scaleY(1f).setDuration(600).setInterpolator(new OvershootInterpolator(3f));
+              EditText search = new EditText(this);
+              search.setHint("جستجو…");
+              search.setSingleLine();
+              search.setPadding(dp(18), dp(14), dp(18), dp(14));
+              search.setBackground(box(0xFFEFEAFB, 18));
+              column.addView(search, wide());
+              LinearLayout list = new LinearLayout(this);
+              list.setOrientation(LinearLayout.VERTICAL);
+              column.addView(list);
+              search.addTextChangedListener(new TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                public void afterTextChanged(Editable s) { fill(list, s.toString().trim()); }
+              });
+              fill(list, "");
+            }
+
+            private void fill(LinearLayout list, String query) {
+              list.removeAllViews();
+              if (subjects.length() == 0) {
+                list.addView(new ProgressBar(this), wide());
+                return;
+              }
+              int size = (getResources().getDisplayMetrics().widthPixels - dp(56)) / 2;
+              LinearLayout line = null;
+              int count = 0;
+              for (int i = 0; i < subjects.length(); i++) {
+                JSONObject s = subjects.optJSONObject(i);
+                if (!s.optString("name").contains(query)) continue;
+                if (count % 2 == 0) {
+                  line = new LinearLayout(this);
+                  line.setClipChildren(false);
+                  list.addView(line, new LinearLayout.LayoutParams(-1, -2));
+                }
+                LinearLayout c = card(LinearLayout.VERTICAL);
+                FrameLayout cover = new FrameLayout(this);
+                cover.setBackgroundColor(PURPLE);
+                TextView name = text(s.optString("name"), 24, Color.WHITE, true);
+                name.setGravity(Gravity.CENTER);
+                cover.addView(name, -1, -1);
+                if (s.optString("cover").startsWith("https://")) {
+                  ImageView picture = new ImageView(this);
+                  picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                  cover.addView(picture, -1, -1);
+                  image(s.optString("cover"), picture);
+                }
+                c.addView(cover, -1, size);
+                TextView label = text(s.optString("name"), 17, INK, true);
+                label.setPadding(dp(14), dp(10), dp(14), 0);
+                c.addView(label);
+                int posts = s.optJSONArray("posts").length();
+                TextView amount = text(posts == 0 ? "بدون نوشته" : posts + " نوشته", 14, GRAY, false);
+                amount.setPadding(dp(14), 0, dp(14), dp(12));
+                c.addView(amount);
+                press(c, () -> { subject = s; show(1); });
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+                p.setMargins(dp(6), dp(8), dp(6), dp(8));
+                line.addView(c, p);
+                enter(c, count++);
+              }
+              if (count % 2 == 1) line.addView(new View(this), new LinearLayout.LayoutParams(size + dp(12), 1));
+              Set<String> marks = prefs.getStringSet("marks", new HashSet<>());
+              boolean titled = false;
+              for (int i = 0; i < subjects.length(); i++) {
+                JSONObject s = subjects.optJSONObject(i);
+                JSONArray posts = s.optJSONArray("posts");
+                for (int j = 0; j < posts.length(); j++) {
+                  JSONObject p = posts.optJSONObject(j);
+                  boolean match = query.isEmpty() ? marks.contains(p.optString("id")) : p.toString().contains(query);
+                  if (!match) continue;
+                  if (!titled) list.addView(text(query.isEmpty() ? "نشان‌شده‌ها" : "نوشته‌ها", 19, INK, true), wide());
+                  titled = true;
+                  row(list, s, p, j);
+                }
+              }
+            }
+
+            private void subjectPage(LinearLayout column) {
+              header(column, subject.optString("name"));
+              JSONArray posts = subject.optJSONArray("posts");
+              for (int i = 0; i < posts.length(); i++) row(column, subject, posts.optJSONObject(i), i);
+              if (posts.length() == 0) column.addView(text("هنوز نوشته‌ای نیست.", 16, GRAY, false), wide());
+            }
+
+            private void postPage(LinearLayout column) {
+              header(column, post.optString("title"));
+              String id = post.optString("id");
+              TextView star = text(prefs.getStringSet("marks", new HashSet<>()).contains(id) ? "★" : "☆", 34, PURPLE, false);
+              press(star, () -> {
+                Set<String> marks = new HashSet<>(prefs.getStringSet("marks", new HashSet<>()));
+                boolean added = !marks.remove(id);
+                if (added) marks.add(id);
+                prefs.edit().putStringSet("marks", marks).apply();
+                star.setText(added ? "★" : "☆");
+                star.setRotation(-180f);
+                star.animate().setStartDelay(0).rotation(0f).setDuration(450).setInterpolator(new OvershootInterpolator());
+              });
+              column.addView(star, new LinearLayout.LayoutParams(-2, -2));
+              JSONArray blocks = post.optJSONArray("blocks");
+              for (int i = 0; i < blocks.length(); i++) {
+                JSONObject b = blocks.optJSONObject(i);
+                String value = b.optString("value");
+                View view;
+                if (b.optString("type").equals("text")) {
+                  TextView t = text(value, 17, INK, false);
+                  t.setTextIsSelectable(true);
+                  t.setPadding(dp(18), dp(16), dp(18), dp(16));
+                  t.setBackground(box(Color.WHITE, 18));
+                  t.setElevation(dp(2));
+                  view = t;
+                } else if (value.matches("(?i).*\\.(jpe?g|png|webp|gif)(\\?.*)?")) {
+                  ImageView picture = new ImageView(this);
+                  picture.setAdjustViewBounds(true);
+                  picture.setMinimumHeight(dp(120));
+                  image(value, picture);
+                  view = picture;
+                } else {
+                  TextView button = text("⬇ " + b.optString("label"), 17, Color.WHITE, true);
+                  button.setGravity(Gravity.CENTER);
+                  button.setPadding(dp(16), dp(16), dp(16), dp(16));
+                  button.setBackground(box(PURPLE, 18));
+                  press(button, () -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(value))); } catch (Exception e) { }
+                  });
+                  view = button;
+                }
+                column.addView(view, wide());
+                enter(view, i);
+              }
             }
 
             @Override public void onBackPressed() {
-              if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+              if (post != null) { post = null; show(-1); }
+              else if (subject != null) { subject = null; show(-1); }
+              else super.onBackPressed();
             }
           }
           EOF
-          sed -i "s|__URL__|$SITE_URL|g" src/main/java/ir/darsnameh/app/MainActivity.java
       - run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v6
         with:
