@@ -18,6 +18,10 @@ jobs:
           test -n "$KEY" || { echo "::error::KEYSTORE_B64 secret is missing"; exit 1; }
           echo "$KEY" | base64 -d > key.jks
           mkdir -p src/main/java/ir/darsnameh/app
+          mkdir -p src/main/assets
+          F=https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf
+          curl -fsSL $F/Vazirmatn-Regular.ttf -o src/main/assets/regular.ttf
+          curl -fsSL $F/Vazirmatn-Bold.ttf -o src/main/assets/bold.ttf
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
@@ -28,7 +32,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.1' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.2' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -164,7 +168,7 @@ jobs:
               t.setTextSize(size);
               t.setTextColor(color);
               t.setLineSpacing(0, 1.3f);
-              if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+              t.setTypeface(Typeface.createFromAsset(getAssets(), bold ? "bold.ttf" : "regular.ttf"));
               return t;
             }
 
@@ -258,6 +262,7 @@ jobs:
               EditText search = new EditText(this);
               search.setHint("جستجو…");
               search.setSingleLine();
+              search.setTypeface(Typeface.createFromAsset(getAssets(), "regular.ttf"));
               search.setPadding(dp(18), dp(14), dp(18), dp(14));
               search.setBackground(box(0xFFEFEAFB, 18));
               column.addView(search, wide());
@@ -360,6 +365,7 @@ jobs:
                 View view;
                 if (b.optString("type").equals("text")) {
                   TextView t = text(value, 17, INK, false);
+                  if (b.optBoolean("rich")) t.setText(Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY));
                   t.setTextIsSelectable(true);
                   t.setPadding(dp(18), dp(16), dp(18), dp(16));
                   t.setBackground(box(Color.WHITE, 18));
