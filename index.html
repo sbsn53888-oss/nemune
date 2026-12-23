@@ -23,6 +23,7 @@ button,input,textarea{font:inherit;color:inherit;background:#fff;border:1px soli
 .row{display:flex;justify-content:space-between;border:1px solid #eee;border-radius:20px;padding:24px 20px;margin-bottom:12px}
 .tools{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
 .dl{display:block;text-align:center;background:#007bef;color:#fff;border-radius:14px;padding:12px;margin:12px 0}
+.editor{min-height:220px;max-height:45vh;overflow:auto;border:1px solid #ccc;border-radius:12px;padding:12px;margin:8px 0}
 .txt{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}
 main img,main video{display:block;width:100%;margin:12px 0;border-radius:8px}
 #fab{position:fixed;bottom:24px;left:calc(50% - 32px);width:64px;height:64px;border-radius:50%;border:0;background:#007bef;color:#fff;font-size:1.6rem}
@@ -84,12 +85,49 @@ async function change(fn) {
   } catch (e) { alert(e.message); }
   saving = false; render();
 }
+// فقط بولد، زیرخط، هایلایت، اندازه و خط جدید نگه داشته می‌شود
+function clean(html) {
+  const escape = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+  let out = '';
+  const walk = n => {
+    if (n.nodeType === 3) { out += escape(n.nodeValue); return; }
+    if (n.nodeType !== 1) return;
+    const tag = n.tagName, st = n.style, close = [];
+    if (tag === 'BR') { out += '<br>'; return; }
+    if (tag === 'SCRIPT' || tag === 'STYLE') return;
+    if ((tag === 'DIV' || tag === 'P') && out && !out.endsWith('<br>')) out += '<br>';
+    const open = (a, b) => { out += a; close.unshift(b); };
+    if (tag === 'B' || tag === 'STRONG' || st.fontWeight === 'bold' || st.fontWeight >= 600) open('<b>', '</b>');
+    if (tag === 'U' || (st.textDecoration || '').includes('underline')) open('<u>', '</u>');
+    if (st.backgroundColor && !/transparent|rgba\(0, 0, 0, 0\)|rgb\(255, 255, 255\)/.test(st.backgroundColor)) open('<span style="background-color:#fff176">', '</span>');
+    if (tag === 'BIG' || (tag === 'FONT' && n.size > 3)) open('<big><big>', '</big></big>');
+    else if (tag === 'SMALL' || (tag === 'FONT' && n.size && n.size < 3)) open('<small>', '</small>');
+    n.childNodes.forEach(walk);
+    out += close.join('');
+  };
+  new DOMParser().parseFromString(html, 'text/html').body.childNodes.forEach(walk);
+  return out.replace(/<big><big><big><big>/g, '<big><big>').replace(/<\/big><\/big><\/big><\/big>/g, '</big></big>');
+}
+const plain = t => clean(el('div', {textContent: t}).innerHTML);
+function toolbar() {
+  const run = (cmd, v) => { document.execCommand('styleWithCSS', false, false); document.execCommand(cmd, false, v); };
+  const marked = () => /255, 241, 118/.test(document.queryCommandValue('backColor'));
+  const actions = [
+    ['سوال', () => { run('fontSize', 5); if (!document.queryCommandState('bold')) run('bold'); if (!document.queryCommandState('underline')) run('underline'); }],
+    ['B', () => run('bold')], ['زیرخط', () => run('underline')],
+    ['هایلایت', () => run('hiliteColor', marked() ? 'transparent' : '#fff176')],
+    ['A+', () => run('fontSize', 5)], ['A−', () => run('fontSize', 2)],
+    ['ساده', () => { run('removeFormat'); run('hiliteColor', 'transparent'); }]];
+  return el('div', {className: 'tools'}, ...actions.map(([name, act]) => {
+    const b = btn(name, act); b.onmousedown = e => e.preventDefault(); return b;
+  }));
+}
 function ask(label, value = '', type = 'text') {
-  const d = $('dialog'), i = el(type === 'area' ? 'textarea' : 'input', {required: true});
-  if (type === 'area') i.rows = 9; else i.type = type;
-  i.value = value; $('label').textContent = label; $('#field').replaceChildren(i);
+  const rich = type === 'rich';
+  const d = $('dialog'), i = rich ? el('div', {className: 'editor', contentEditable: 'true', dir: 'rtl', innerHTML: clean(value)}) : el('input', {required: true, type, value});
+  $('label').textContent = label; $('#field').replaceChildren(...(rich ? [toolbar(), i] : [i]));
   d.returnValue = ''; d.showModal();
-  return new Promise(ok => d.onclose = () => ok(d.returnValue === 'ok' ? i.value.trim() : ''));
+  return new Promise(ok => d.onclose = () => ok(d.returnValue !== 'ok' ? '' : !rich ? i.value.trim() : i.textContent.trim() ? clean(i.innerHTML) : ''));
 }
 async function askLink(label) {
   const v = await ask(label, 'https://', 'url');
@@ -148,15 +186,15 @@ function post(s, p) {
     render();
   }, 'icon');
   const blocks = p.blocks.map(b => {
-    const view = b.type === 'text' ? el('div', {className: 'txt', dir: 'auto', textContent: b.value})
+    const view = b.type === 'text' ? el('div', {className: 'txt', dir: 'rtl', [b.rich ? 'innerHTML' : 'textContent']: b.rich ? clean(b.value) : b.value})
       : /\.(jpe?g|png|webp|gif)(\?|$)/i.test(b.value) ? el('img', {src: b.value, alt: b.label, loading: 'lazy'})
       : /\.(mp4|webm)(\?|$)/i.test(b.value) ? el('video', {src: b.value, controls: true, preload: 'metadata'})
       : el('a', {className: 'dl', href: b.value, target: '_blank', rel: 'noopener', textContent: '⬇ ' + b.label});
-    const edit = b.type === 'text' && btn('ویرایش', async () => { const v = await ask('متن', b.value, 'area'); if (v) change(all => list(all).find(x => x.id === b.id).value = v); });
+    const edit = b.type === 'text' && btn('ویرایش', async () => { const v = await ask('متن', b.rich ? b.value : plain(b.value), 'rich'); if (v) change(all => Object.assign(list(all).find(x => x.id === b.id), {value: v, rich: true})); });
     return el('div', {}, view, tools(list, b, edit));
   });
   return [header(p.title, '#s-' + s.id, mark), ...blocks, editing && el('div', {className: 'tools'},
-    btn('+ متن / سوال', async () => { const v = await ask('متن', '', 'area'); if (v) add([{type: 'text', value: v}]); }),
+    btn('+ متن / سوال', async () => { const v = await ask('متن', '', 'rich'); if (v) add([{type: 'text', value: v, rich: true}]); }),
     btn('+ لینک', async () => {
       const label = await ask('عنوان لینک'); if (!label) return;
       const value = await askLink('آدرس لینک'); if (value) add([{type: 'link', label, value}]);
