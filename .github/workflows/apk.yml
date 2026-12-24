@@ -403,7 +403,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.7' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.8' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -448,7 +448,9 @@ jobs:
 
           public class MainActivity extends Activity {
             static final String BASE = "https://sbsn53888-oss.github.io/nemune/";
-            static final int PURPLE = 0xFF6D28D9, INK = 0xFF1F1533, GRAY = 0xFF7C7591;
+            static final int PURPLE = 0xFF6D28D9;
+            private boolean dark;
+            private int BG, CARD, INK, GRAY, ACCENT, FIELD;
             private final ExecutorService pool = Executors.newFixedThreadPool(3);
             private final Map<String, Bitmap> images = new ConcurrentHashMap<>();
             private JSONArray subjects = new JSONArray();
@@ -462,16 +464,16 @@ jobs:
 
             @Override protected void onCreate(Bundle state) {
               super.onCreate(state);
-              getWindow().setStatusBarColor(0xFFFAF8FF);
-              getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
               prefs = getSharedPreferences("app", MODE_PRIVATE);
               root = new FrameLayout(this);
-              root.setBackgroundColor(0xFFFAF8FF);
+              int night = getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+              dark = prefs.getBoolean("dark", night == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+              applyTheme();
               root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
               FrameLayout screen = new FrameLayout(this);
               screen.addView(root, -1, -1);
               FrameLayout splash = new FrameLayout(this);
-              splash.setBackgroundColor(Color.WHITE);
+              splash.setBackgroundColor(BG);
               splash.setClickable(true);
               splash.setElevation(dp(20));
               splash.addView(gif(), new FrameLayout.LayoutParams(dp(260), dp(190), Gravity.CENTER));
@@ -566,6 +568,19 @@ jobs:
               refreshing = false;
               slideSlot(0);
               if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            }
+
+            private void applyTheme() {
+              BG = dark ? 0xFF15101F : 0xFFFAF8FF;
+              CARD = dark ? 0xFF221A33 : Color.WHITE;
+              INK = dark ? 0xFFF4F1FA : 0xFF1F1533;
+              GRAY = dark ? 0xFFB3ABC6 : 0xFF7C7591;
+              ACCENT = dark ? 0xFFC4A1FF : PURPLE;
+              FIELD = dark ? 0xFF2D2342 : 0xFFEFEAFB;
+              root.setBackgroundColor(BG);
+              getWindow().setStatusBarColor(BG);
+              getWindow().setNavigationBarColor(dark ? BG : Color.BLACK);
+              getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
             }
 
             private JSONArray parse(String s) {
@@ -670,7 +685,7 @@ jobs:
             private LinearLayout card(int orientation) {
               LinearLayout l = new LinearLayout(this);
               l.setOrientation(orientation);
-              l.setBackground(box(Color.WHITE, 22));
+              l.setBackground(box(CARD, 22));
               l.setElevation(dp(3));
               l.setClipToOutline(true);
               return l;
@@ -696,7 +711,7 @@ jobs:
 
             private void show(int direction) {
               ScrollView page = new PullScroll();
-              page.setBackgroundColor(0xFFFAF8FF);
+              page.setBackgroundColor(BG);
               LinearLayout column = new LinearLayout(this);
               column.setOrientation(LinearLayout.VERTICAL);
               column.setPadding(dp(16), dp(16), dp(16), dp(40));
@@ -717,7 +732,7 @@ jobs:
             }
 
             private void header(LinearLayout column, String title) {
-              TextView back = text("→ برگشت", 16, PURPLE, true);
+              TextView back = text("→ برگشت", 16, ACCENT, true);
               back.setPadding(0, dp(8), 0, dp(8));
               press(back, this::onBackPressed);
               column.addView(back, wide());
@@ -729,15 +744,27 @@ jobs:
               LinearLayout r = card(LinearLayout.HORIZONTAL);
               r.setPadding(dp(20), dp(22), dp(20), dp(22));
               r.addView(text(item.optString("title"), 17, INK, false), new LinearLayout.LayoutParams(0, -2, 1));
-              r.addView(text("‹", 22, PURPLE, true));
+              r.addView(text("‹", 22, ACCENT, true));
               press(r, () -> { subject = owner; post = item; show(1); });
               column.addView(r, wide());
               enter(r, index);
             }
 
             private void home(LinearLayout column) {
-              TextView title = text("نمونه سوالات", 30, PURPLE, true);
+              TextView title = text("نمونه سوالات", 30, ACCENT, true);
               title.setGravity(Gravity.CENTER);
+              TextView mode = text(dark ? "☀️" : "🌙", 24, INK, false);
+              mode.setPadding(dp(10), dp(4), dp(10), dp(4));
+              mode.setBackground(box(FIELD, 16));
+              press(mode, () -> {
+                dark = !dark;
+                prefs.edit().putBoolean("dark", dark).apply();
+                applyTheme();
+                show(0);
+                root.setAlpha(.2f);
+                root.animate().alpha(1f).setDuration(450);
+              });
+              column.addView(mode, new LinearLayout.LayoutParams(-2, -2));
               column.addView(title, wide());
               title.setScaleX(.7f);
               title.setScaleY(.7f);
@@ -747,7 +774,9 @@ jobs:
               search.setSingleLine();
               search.setTypeface(Typeface.createFromAsset(getAssets(), "regular.ttf"));
               search.setPadding(dp(18), dp(14), dp(18), dp(14));
-              search.setBackground(box(0xFFEFEAFB, 18));
+              search.setBackground(box(FIELD, 18));
+              search.setTextColor(INK);
+              search.setHintTextColor(GRAY);
               column.addView(search, wide());
               column.addView(newSlot(), new LinearLayout.LayoutParams(-1, 0));
               LinearLayout list = new LinearLayout(this);
@@ -831,7 +860,7 @@ jobs:
             private void postPage(LinearLayout column) {
               header(column, post.optString("title"));
               String id = post.optString("id");
-              TextView star = text(prefs.getStringSet("marks", new HashSet<>()).contains(id) ? "★" : "☆", 34, PURPLE, false);
+              TextView star = text(prefs.getStringSet("marks", new HashSet<>()).contains(id) ? "★" : "☆", 34, ACCENT, false);
               press(star, () -> {
                 Set<String> marks = new HashSet<>(prefs.getStringSet("marks", new HashSet<>()));
                 boolean added = !marks.remove(id);
@@ -849,10 +878,10 @@ jobs:
                 View view;
                 if (b.optString("type").equals("text")) {
                   TextView t = text(value, 17, INK, false);
-                  if (b.optBoolean("rich")) t.setText(Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY));
+                  if (b.optBoolean("rich")) t.setText(Html.fromHtml(value.replace("#fff176", "#d9b8ff").replace("#d9b8ff", dark ? "#6d28d9" : "#d9b8ff"), Html.FROM_HTML_MODE_LEGACY));
                   t.setTextIsSelectable(true);
                   t.setPadding(dp(18), dp(16), dp(18), dp(16));
-                  t.setBackground(box(Color.WHITE, 18));
+                  t.setBackground(box(CARD, 18));
                   t.setElevation(dp(2));
                   view = t;
                 } else if (value.matches("(?i).*\\.(jpe?g|png|webp|gif)(\\?.*)?")) {
