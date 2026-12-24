@@ -406,4 +406,91 @@ jobs:
                 c.addView(amount);
                 press(c, () -> { subject = s; show(1); });
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-      
+                p.setMargins(dp(6), dp(8), dp(6), dp(8));
+                line.addView(c, p);
+                enter(c, count++);
+              }
+              if (count % 2 == 1) line.addView(new View(this), new LinearLayout.LayoutParams(size + dp(12), 1));
+              Set<String> marks = prefs.getStringSet("marks", new HashSet<>());
+              boolean titled = false;
+              for (int i = 0; i < subjects.length(); i++) {
+                JSONObject s = subjects.optJSONObject(i);
+                JSONArray posts = s.optJSONArray("posts");
+                for (int j = 0; j < posts.length(); j++) {
+                  JSONObject p = posts.optJSONObject(j);
+                  boolean match = query.isEmpty() ? marks.contains(p.optString("id")) : p.toString().contains(query);
+                  if (!match) continue;
+                  if (!titled) list.addView(text(query.isEmpty() ? "نشان‌شده‌ها" : "نوشته‌ها", 19, INK, true), wide());
+                  titled = true;
+                  row(list, s, p, j);
+                }
+              }
+            }
+
+            private void subjectPage(LinearLayout column) {
+              header(column, subject.optString("name"));
+              JSONArray posts = subject.optJSONArray("posts");
+              for (int i = 0; i < posts.length(); i++) row(column, subject, posts.optJSONObject(i), i);
+              if (posts.length() == 0) column.addView(text("هنوز نوشته‌ای نیست.", 16, GRAY, false), wide());
+            }
+
+            private void postPage(LinearLayout column) {
+              header(column, post.optString("title"));
+              String id = post.optString("id");
+              TextView star = text(prefs.getStringSet("marks", new HashSet<>()).contains(id) ? "★" : "☆", 34, PURPLE, false);
+              press(star, () -> {
+                Set<String> marks = new HashSet<>(prefs.getStringSet("marks", new HashSet<>()));
+                boolean added = !marks.remove(id);
+                if (added) marks.add(id);
+                prefs.edit().putStringSet("marks", marks).apply();
+                star.setText(added ? "★" : "☆");
+                star.setRotation(-180f);
+                star.animate().setStartDelay(0).rotation(0f).setDuration(450).setInterpolator(new OvershootInterpolator());
+              });
+              column.addView(star, new LinearLayout.LayoutParams(-2, -2));
+              JSONArray blocks = post.optJSONArray("blocks");
+              for (int i = 0; i < blocks.length(); i++) {
+                JSONObject b = blocks.optJSONObject(i);
+                String value = b.optString("value");
+                View view;
+                if (b.optString("type").equals("text")) {
+                  TextView t = text(value, 17, INK, false);
+                  if (b.optBoolean("rich")) t.setText(Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY));
+                  t.setTextIsSelectable(true);
+                  t.setPadding(dp(18), dp(16), dp(18), dp(16));
+                  t.setBackground(box(Color.WHITE, 18));
+                  t.setElevation(dp(2));
+                  view = t;
+                } else if (value.matches("(?i).*\\.(jpe?g|png|webp|gif)(\\?.*)?")) {
+                  ImageView picture = new ImageView(this);
+                  picture.setAdjustViewBounds(true);
+                  picture.setMinimumHeight(dp(120));
+                  image(value, picture);
+                  view = picture;
+                } else {
+                  TextView button = text("⬇ " + b.optString("label"), 17, Color.WHITE, true);
+                  button.setGravity(Gravity.CENTER);
+                  button.setPadding(dp(16), dp(16), dp(16), dp(16));
+                  button.setBackground(box(PURPLE, 18));
+                  press(button, () -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(value))); } catch (Exception e) { }
+                  });
+                  view = button;
+                }
+                column.addView(view, wide());
+                enter(view, i);
+              }
+            }
+
+            @Override public void onBackPressed() {
+              if (post != null) { post = null; show(-1); }
+              else if (subject != null) { subject = null; show(-1); }
+              else super.onBackPressed();
+            }
+          }
+          EOF
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v6
+        with:
+          name: darsnameh-apk
+          path: build/outputs/apk/debug/*.apk
