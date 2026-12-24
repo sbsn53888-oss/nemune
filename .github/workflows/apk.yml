@@ -403,7 +403,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '3.0' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '3.1' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -411,6 +411,7 @@ jobs:
           cat > src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
             <application android:label="نمونه سوالات" android:supportsRtl="true"
                 android:theme="@android:style/Theme.Material.Light.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true"
@@ -433,6 +434,10 @@ jobs:
           import android.net.Uri;
           import android.os.Bundle;
           import android.os.Build;
+          import android.app.Dialog;
+          import android.net.ConnectivityManager;
+          import android.net.NetworkCapabilities;
+          import android.graphics.drawable.ColorDrawable;
           import android.animation.ValueAnimator;
           import android.graphics.drawable.Drawable;
           import android.graphics.drawable.AnimatedImageDrawable;
@@ -484,6 +489,7 @@ jobs:
               if (saved != null) subjects = saved;
               show(0);
               fetch(false);
+              root.postDelayed(this::checkVpn, 2300);
             }
 
             private ImageView gif() {
@@ -568,6 +574,75 @@ jobs:
               refreshing = false;
               slideSlot(0);
               if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            }
+
+            private void checkVpn() {
+              if (isFinishing()) return;
+              try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                NetworkCapabilities c = cm.getNetworkCapabilities(cm.getActiveNetwork());
+                if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) vpnDialog();
+              } catch (Exception e) { }
+            }
+
+            private void vpnDialog() {
+              Dialog dialog = new Dialog(this);
+              dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+              dialog.setCanceledOnTouchOutside(false);
+              int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(350));
+              LinearLayout oval = new LinearLayout(this);
+              oval.setOrientation(LinearLayout.VERTICAL);
+              oval.setGravity(Gravity.CENTER);
+              oval.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+              GradientDrawable shape = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xFF8B5CF6, 0xFF4C1D95 });
+              shape.setShape(GradientDrawable.OVAL);
+              shape.setStroke(dp(3), 0xFFC4A1FF);
+              oval.setBackground(shape);
+              TextView message = text("vpn رو خاموش کن مشتی", 21, Color.WHITE, true);
+              message.setGravity(Gravity.CENTER);
+              oval.addView(message, new LinearLayout.LayoutParams(-2, -2));
+              LinearLayout buttons = new LinearLayout(this);
+              TextView ok = pill("باشه", Color.WHITE, PURPLE);
+              TextView no = pill("خفه شو", 0x33FFFFFF, Color.WHITE);
+              press(ok, dialog::dismiss);
+              press(no, () -> { dialog.dismiss(); bottomBar("خود دانی🤷‍♂️"); });
+              buttons.addView(ok);
+              buttons.addView(no);
+              LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-2, -2);
+              below.topMargin = dp(22);
+              oval.addView(buttons, below);
+              dialog.setContentView(oval, new ViewGroup.LayoutParams(width, dp(260)));
+              dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+              dialog.show();
+              dialog.getWindow().setLayout(width, dp(260));
+              oval.setScaleX(.3f);
+              oval.setScaleY(.3f);
+              oval.animate().scaleX(1f).scaleY(1f).setDuration(450).setInterpolator(new OvershootInterpolator(2f));
+            }
+
+            private TextView pill(String label, int background, int color) {
+              TextView t = text(label, 17, color, true);
+              t.setGravity(Gravity.CENTER);
+              t.setBackground(box(background, 30));
+              LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(110), dp(48));
+              p.setMargins(dp(7), 0, dp(7), 0);
+              t.setLayoutParams(p);
+              return t;
+            }
+
+            private void bottomBar(String message) {
+              TextView bar = text(message, 17, Color.WHITE, true);
+              bar.setGravity(Gravity.CENTER);
+              bar.setPadding(dp(16), dp(14), dp(16), dp(14));
+              bar.setBackground(box(PURPLE, 30));
+              bar.setElevation(dp(16));
+              FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+              p.setMargins(dp(20), 0, dp(20), dp(28));
+              addContentView(bar, p);
+              bar.setTranslationY(dp(140));
+              bar.animate().translationY(0).setDuration(350).setInterpolator(new DecelerateInterpolator(2f));
+              bar.postDelayed(() -> bar.animate().translationY(dp(140)).setDuration(300)
+                  .withEndAction(() -> ((ViewGroup) bar.getParent()).removeView(bar)), 3000);
             }
 
             private void applyTheme() {
