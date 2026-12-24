@@ -22,6 +22,10 @@ jobs:
           F=https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf
           curl -fsSL $F/Vazirmatn-Regular.ttf -o src/main/assets/regular.ttf
           curl -fsSL $F/Vazirmatn-Bold.ttf -o src/main/assets/bold.ttf
+          G=src/main/assets/loading.gif
+          curl -fsSL -A Mozilla/5.0 https://s6.uupload.ir/files/file_000000005768921091f1fd170d03fd6f_vxfu2.gif -o $G || true
+          head -c 3 $G 2>/dev/null | grep -q GIF || curl -fsSL https://sbsn53888-oss.github.io/nemune/loading.gif -o $G || true
+          head -c 3 $G 2>/dev/null | grep -q GIF || { echo "::error::loading.gif not downloaded. Upload it to the repo as loading.gif"; exit 1; }
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
@@ -32,7 +36,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.2' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.3' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -61,6 +65,9 @@ jobs:
           import android.graphics.drawable.GradientDrawable;
           import android.net.Uri;
           import android.os.Bundle;
+          import android.os.Build;
+          import android.graphics.drawable.Drawable;
+          import android.graphics.drawable.AnimatedImageDrawable;
           import android.text.*;
           import android.view.*;
           import android.view.animation.*;
@@ -80,6 +87,8 @@ jobs:
             private JSONObject subject, post;
             private SharedPreferences prefs;
             private FrameLayout root;
+            private ImageView spinner;
+            private boolean refreshing;
 
             @Override protected void onCreate(Bundle state) {
               super.onCreate(state);
@@ -89,11 +98,81 @@ jobs:
               root = new FrameLayout(this);
               root.setBackgroundColor(0xFFFAF8FF);
               root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-              setContentView(root);
+              FrameLayout screen = new FrameLayout(this);
+              screen.addView(root, -1, -1);
+              spinner = gif();
+              spinner.setVisibility(View.GONE);
+              spinner.setElevation(dp(12));
+              screen.addView(spinner, new FrameLayout.LayoutParams(dp(110), dp(80), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+              FrameLayout splash = new FrameLayout(this);
+              splash.setBackgroundColor(Color.WHITE);
+              splash.setClickable(true);
+              splash.setElevation(dp(20));
+              splash.addView(gif(), new FrameLayout.LayoutParams(dp(260), dp(190), Gravity.CENTER));
+              screen.addView(splash, -1, -1);
+              splash.postDelayed(() -> splash.animate().alpha(0f).setDuration(400).withEndAction(() -> screen.removeView(splash)), 1800);
+              setContentView(screen);
               JSONArray saved = parse(prefs.getString("json", ""));
               if (saved != null) subjects = saved;
               show(0);
-              fetch();
+              fetch(false);
+            }
+
+            private ImageView gif() {
+              ImageView view = new ImageView(this);
+              try {
+                if (Build.VERSION.SDK_INT >= 28) {
+                  Drawable d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(getAssets(), "loading.gif"));
+                  view.setImageDrawable(d);
+                  if (d instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) d).start();
+                } else {
+                  try (InputStream in = getAssets().open("loading.gif")) { view.setImageBitmap(BitmapFactory.decodeStream(in)); }
+                }
+              } catch (IOException e) { }
+              return view;
+            }
+
+            // کشیدن صفحه از بالا به پایین برای دریافت مطالب جدید
+            private class PullScroll extends ScrollView {
+              private float startX, startY;
+              private boolean atTop, pulling;
+              PullScroll() { super(MainActivity.this); }
+
+              @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                  startX = e.getRawX();
+                  startY = e.getRawY();
+                  atTop = getScrollY() == 0 && !refreshing;
+                  pulling = false;
+                }
+                float dy = e.getRawY() - startY;
+                if (!pulling && atTop && action == MotionEvent.ACTION_MOVE && getScrollY() == 0
+                    && dy > dp(20) && dy > Math.abs(e.getRawX() - startX)) {
+                  pulling = true;
+                  MotionEvent cancel = MotionEvent.obtain(e);
+                  cancel.setAction(MotionEvent.ACTION_CANCEL);
+                  super.dispatchTouchEvent(cancel);
+                  cancel.recycle();
+                }
+                if (!pulling) return super.dispatchTouchEvent(e);
+                if (action == MotionEvent.ACTION_MOVE) {
+                  spinner.setVisibility(View.VISIBLE);
+                  spinner.setAlpha(Math.max(0f, Math.min(1f, dy / dp(140))));
+                  spinner.setTranslationY(Math.max(0f, Math.min(dy / 3, dp(60))));
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                  pulling = false;
+                  if (action == MotionEvent.ACTION_UP && dy > dp(140)) fetch(true);
+                  else spinner.setVisibility(View.GONE);
+                }
+                return true;
+              }
+            }
+
+            private void done(String message) {
+              refreshing = false;
+              spinner.setVisibility(View.GONE);
+              if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
             }
 
             private JSONArray parse(String s) {
@@ -111,21 +190,32 @@ jobs:
               }
             }
 
-            private void fetch() {
+            private void fetch(boolean manual) {
+              if (refreshing) return;
+              refreshing = true;
+              if (manual) {
+                spinner.setVisibility(View.VISIBLE);
+                spinner.setAlpha(1f);
+                spinner.setTranslationY(dp(40));
+              }
               pool.execute(() -> {
                 try {
                   String s = new String(download(BASE + "content.json?t=" + System.currentTimeMillis()), "UTF-8");
                   JSONArray fresh = parse(s);
-                  if (fresh == null || s.equals(prefs.getString("json", ""))) return;
+                  if (fresh == null) throw new IOException("bad content");
                   runOnUiThread(() -> {
-                    prefs.edit().putString("json", s).apply();
-                    subjects = fresh;
-                    if (subject != null) subject = find(subjects, subject.optString("id"));
-                    post = subject != null && post != null ? find(subject.optJSONArray("posts"), post.optString("id")) : null;
-                    show(0);
+                    boolean changed = !s.equals(prefs.getString("json", ""));
+                    if (changed) {
+                      prefs.edit().putString("json", s).apply();
+                      subjects = fresh;
+                      if (subject != null) subject = find(subjects, subject.optString("id"));
+                      post = subject != null && post != null ? find(subject.optJSONArray("posts"), post.optString("id")) : null;
+                      show(0);
+                    }
+                    done(manual ? (changed ? "مطالب به‌روز شد" : "مطلب جدیدی نیست") : null);
                   });
                 } catch (Exception e) {
-                  runOnUiThread(() -> Toast.makeText(this, "به‌روزرسانی نشد؛ اینترنت را بررسی کن", Toast.LENGTH_SHORT).show());
+                  runOnUiThread(() -> done("به‌روزرسانی نشد؛ اینترنت را بررسی کن"));
                 }
               });
             }
@@ -213,7 +303,7 @@ jobs:
             }
 
             private void show(int direction) {
-              ScrollView page = new ScrollView(this);
+              ScrollView page = new PullScroll();
               page.setBackgroundColor(0xFFFAF8FF);
               LinearLayout column = new LinearLayout(this);
               column.setOrientation(LinearLayout.VERTICAL);
@@ -280,7 +370,7 @@ jobs:
             private void fill(LinearLayout list, String query) {
               list.removeAllViews();
               if (subjects.length() == 0) {
-                list.addView(new ProgressBar(this), wide());
+                list.addView(gif(), new LinearLayout.LayoutParams(-1, dp(160)));
                 return;
               }
               int size = (getResources().getDisplayMetrics().widthPixels - dp(56)) / 2;
@@ -316,91 +406,4 @@ jobs:
                 c.addView(amount);
                 press(c, () -> { subject = s; show(1); });
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-                p.setMargins(dp(6), dp(8), dp(6), dp(8));
-                line.addView(c, p);
-                enter(c, count++);
-              }
-              if (count % 2 == 1) line.addView(new View(this), new LinearLayout.LayoutParams(size + dp(12), 1));
-              Set<String> marks = prefs.getStringSet("marks", new HashSet<>());
-              boolean titled = false;
-              for (int i = 0; i < subjects.length(); i++) {
-                JSONObject s = subjects.optJSONObject(i);
-                JSONArray posts = s.optJSONArray("posts");
-                for (int j = 0; j < posts.length(); j++) {
-                  JSONObject p = posts.optJSONObject(j);
-                  boolean match = query.isEmpty() ? marks.contains(p.optString("id")) : p.toString().contains(query);
-                  if (!match) continue;
-                  if (!titled) list.addView(text(query.isEmpty() ? "نشان‌شده‌ها" : "نوشته‌ها", 19, INK, true), wide());
-                  titled = true;
-                  row(list, s, p, j);
-                }
-              }
-            }
-
-            private void subjectPage(LinearLayout column) {
-              header(column, subject.optString("name"));
-              JSONArray posts = subject.optJSONArray("posts");
-              for (int i = 0; i < posts.length(); i++) row(column, subject, posts.optJSONObject(i), i);
-              if (posts.length() == 0) column.addView(text("هنوز نوشته‌ای نیست.", 16, GRAY, false), wide());
-            }
-
-            private void postPage(LinearLayout column) {
-              header(column, post.optString("title"));
-              String id = post.optString("id");
-              TextView star = text(prefs.getStringSet("marks", new HashSet<>()).contains(id) ? "★" : "☆", 34, PURPLE, false);
-              press(star, () -> {
-                Set<String> marks = new HashSet<>(prefs.getStringSet("marks", new HashSet<>()));
-                boolean added = !marks.remove(id);
-                if (added) marks.add(id);
-                prefs.edit().putStringSet("marks", marks).apply();
-                star.setText(added ? "★" : "☆");
-                star.setRotation(-180f);
-                star.animate().setStartDelay(0).rotation(0f).setDuration(450).setInterpolator(new OvershootInterpolator());
-              });
-              column.addView(star, new LinearLayout.LayoutParams(-2, -2));
-              JSONArray blocks = post.optJSONArray("blocks");
-              for (int i = 0; i < blocks.length(); i++) {
-                JSONObject b = blocks.optJSONObject(i);
-                String value = b.optString("value");
-                View view;
-                if (b.optString("type").equals("text")) {
-                  TextView t = text(value, 17, INK, false);
-                  if (b.optBoolean("rich")) t.setText(Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY));
-                  t.setTextIsSelectable(true);
-                  t.setPadding(dp(18), dp(16), dp(18), dp(16));
-                  t.setBackground(box(Color.WHITE, 18));
-                  t.setElevation(dp(2));
-                  view = t;
-                } else if (value.matches("(?i).*\\.(jpe?g|png|webp|gif)(\\?.*)?")) {
-                  ImageView picture = new ImageView(this);
-                  picture.setAdjustViewBounds(true);
-                  picture.setMinimumHeight(dp(120));
-                  image(value, picture);
-                  view = picture;
-                } else {
-                  TextView button = text("⬇ " + b.optString("label"), 17, Color.WHITE, true);
-                  button.setGravity(Gravity.CENTER);
-                  button.setPadding(dp(16), dp(16), dp(16), dp(16));
-                  button.setBackground(box(PURPLE, 18));
-                  press(button, () -> {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(value))); } catch (Exception e) { }
-                  });
-                  view = button;
-                }
-                column.addView(view, wide());
-                enter(view, i);
-              }
-            }
-
-            @Override public void onBackPressed() {
-              if (post != null) { post = null; show(-1); }
-              else if (subject != null) { subject = null; show(-1); }
-              else super.onBackPressed();
-            }
-          }
-          EOF
-      - run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v6
-        with:
-          name: darsnameh-apk
-          path: build/outputs/apk/debug/*.apk
+      
