@@ -35,7 +35,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.5' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.6' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -198,6 +198,21 @@ jobs:
               refreshing = false;
               slideSlot(0);
               if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            }
+
+            private JSONArray parse(String s) {
+              try { return new JSONObject(s).getJSONArray("subjects"); } catch (Exception e) { return null; }
+            }
+
+            private byte[] download(String address) throws IOException {
+              HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+              c.setConnectTimeout(15000);
+              c.setReadTimeout(15000);
+              try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                return out.toByteArray();
+              }
             }
 
             private void fetch(boolean manual) {
