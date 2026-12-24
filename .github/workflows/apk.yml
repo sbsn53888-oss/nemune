@@ -403,7 +403,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.8' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.9' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -571,12 +571,12 @@ jobs:
             }
 
             private void applyTheme() {
-              BG = dark ? 0xFF15101F : 0xFFFAF8FF;
-              CARD = dark ? 0xFF221A33 : Color.WHITE;
-              INK = dark ? 0xFFF4F1FA : 0xFF1F1533;
-              GRAY = dark ? 0xFFB3ABC6 : 0xFF7C7591;
+              BG = dark ? 0xFF000000 : 0xFFFAF8FF;
+              CARD = dark ? 0xFF111111 : Color.WHITE;
+              INK = dark ? Color.WHITE : 0xFF1F1533;
+              GRAY = dark ? 0xFF9E9E9E : 0xFF7C7591;
               ACCENT = dark ? 0xFFC4A1FF : PURPLE;
-              FIELD = dark ? 0xFF2D2342 : 0xFFEFEAFB;
+              FIELD = dark ? 0xFF1A1A1A : 0xFFEFEAFB;
               root.setBackgroundColor(BG);
               getWindow().setStatusBarColor(BG);
               getWindow().setNavigationBarColor(dark ? BG : Color.BLACK);
