@@ -403,7 +403,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.9' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '3.0' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -638,7 +638,14 @@ jobs:
               if (ready != null) { view.setImageBitmap(ready); return; }
               pool.execute(() -> {
                 try {
-                  byte[] data = download(address);
+                  // عکس فقط بار اول دانلود و در حافظه‌ی برنامه ذخیره می‌شود
+                  File file = new File(getFilesDir(), "img_" + UUID.nameUUIDFromBytes(address.getBytes()));
+                  boolean saved = file.exists();
+                  byte[] data;
+                  if (saved) {
+                    data = new byte[(int) file.length()];
+                    try (DataInputStream in = new DataInputStream(new FileInputStream(file))) { in.readFully(data); }
+                  } else data = download(address);
                   BitmapFactory.Options o = new BitmapFactory.Options();
                   o.inJustDecodeBounds = true;
                   BitmapFactory.decodeByteArray(data, 0, data.length, o);
@@ -646,10 +653,16 @@ jobs:
                   while (o.outWidth / o.inSampleSize > 1400) o.inSampleSize *= 2;
                   o.inJustDecodeBounds = false;
                   Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length, o);
-                  if (b == null) return;
+                  if (b == null) { file.delete(); return; }
+                  if (!saved) {
+                    File part = new File(file.getPath() + "." + Thread.currentThread().getId());
+                    try (FileOutputStream out = new FileOutputStream(part)) { out.write(data); }
+                    part.renameTo(file);
+                  }
                   images.put(address, b);
                   runOnUiThread(() -> {
                     view.setImageBitmap(b);
+                    if (saved) return;
                     view.setAlpha(0f);
                     view.animate().alpha(1f).setDuration(400);
                   });
