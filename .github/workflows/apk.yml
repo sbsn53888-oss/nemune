@@ -19,9 +19,8 @@ jobs:
           echo "$KEY" | base64 -d > key.jks
           mkdir -p src/main/java/ir/darsnameh/app
           mkdir -p src/main/assets
-          F=https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf
-          curl -fsSL $F/Vazirmatn-Regular.ttf -o src/main/assets/regular.ttf
-          curl -fsSL $F/Vazirmatn-Bold.ttf -o src/main/assets/bold.ttf
+          curl -fsSL https://raw.githubusercontent.com/sbsn53888-oss/nemune/main/B_Titr_Bold_0.ttf -o src/main/assets/regular.ttf || { echo "::error::Upload B_Titr_Bold_0.ttf to the repo first"; exit 1; }
+          cp src/main/assets/regular.ttf src/main/assets/bold.ttf
           G=src/main/assets/loading.gif
           curl -fsSL -A Mozilla/5.0 https://s6.uupload.ir/files/file_000000005768921091f1fd170d03fd6f_vxfu2.gif -o $G || true
           head -c 3 $G 2>/dev/null | grep -q GIF || curl -fsSL https://sbsn53888-oss.github.io/nemune/loading.gif -o $G || true
@@ -36,7 +35,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.4' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.5' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
