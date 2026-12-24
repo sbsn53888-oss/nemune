@@ -36,7 +36,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.3' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '2.4' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -66,6 +66,7 @@ jobs:
           import android.net.Uri;
           import android.os.Bundle;
           import android.os.Build;
+          import android.animation.ValueAnimator;
           import android.graphics.drawable.Drawable;
           import android.graphics.drawable.AnimatedImageDrawable;
           import android.text.*;
@@ -87,7 +88,9 @@ jobs:
             private JSONObject subject, post;
             private SharedPreferences prefs;
             private FrameLayout root;
-            private ImageView spinner;
+            private FrameLayout slot;
+            private ImageView slotGif;
+            private ValueAnimator slotAnim;
             private boolean refreshing;
 
             @Override protected void onCreate(Bundle state) {
@@ -100,10 +103,6 @@ jobs:
               root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
               FrameLayout screen = new FrameLayout(this);
               screen.addView(root, -1, -1);
-              spinner = gif();
-              spinner.setVisibility(View.GONE);
-              spinner.setElevation(dp(12));
-              screen.addView(spinner, new FrameLayout.LayoutParams(dp(110), dp(80), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
               FrameLayout splash = new FrameLayout(this);
               splash.setBackgroundColor(Color.WHITE);
               splash.setClickable(true);
@@ -157,52 +156,62 @@ jobs:
                 }
                 if (!pulling) return super.dispatchTouchEvent(e);
                 if (action == MotionEvent.ACTION_MOVE) {
-                  spinner.setVisibility(View.VISIBLE);
-                  spinner.setAlpha(Math.max(0f, Math.min(1f, dy / dp(140))));
-                  spinner.setTranslationY(Math.max(0f, Math.min(dy / 3, dp(60))));
+                  if (slotAnim != null) slotAnim.cancel();
+                  setSlot(Math.min((int) (dy / 2), dp(110)));
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                   pulling = false;
                   if (action == MotionEvent.ACTION_UP && dy > dp(140)) fetch(true);
-                  else spinner.setVisibility(View.GONE);
+                  else slideSlot(0);
                 }
                 return true;
               }
             }
 
+            private FrameLayout newSlot() {
+              slot = new FrameLayout(this);
+              slotGif = gif();
+              slotGif.setAlpha(0f);
+              slot.addView(slotGif, new FrameLayout.LayoutParams(dp(130), dp(90), Gravity.CENTER));
+              return slot;
+            }
+
+            private void setSlot(int height) {
+              int h = Math.max(0, height);
+              ViewGroup.LayoutParams p = slot.getLayoutParams();
+              p.height = h;
+              slot.setLayoutParams(p);
+              float k = Math.min(1f, h / (float) dp(90));
+              slotGif.setScaleX(k);
+              slotGif.setScaleY(k);
+              slotGif.setAlpha(k);
+            }
+
+            private void slideSlot(int target) {
+              if (slotAnim != null) slotAnim.cancel();
+              slotAnim = ValueAnimator.ofInt(slot.getLayoutParams().height, target);
+              slotAnim.setDuration(500);
+              slotAnim.setInterpolator(target > 0 ? new OvershootInterpolator(2.5f) : new DecelerateInterpolator(2f));
+              slotAnim.addUpdateListener(a -> setSlot((Integer) a.getAnimatedValue()));
+              slotAnim.start();
+            }
+
             private void done(String message) {
               refreshing = false;
-              spinner.setVisibility(View.GONE);
+              slideSlot(0);
               if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-            }
-
-            private JSONArray parse(String s) {
-              try { return new JSONObject(s).getJSONArray("subjects"); } catch (Exception e) { return null; }
-            }
-
-            private byte[] download(String address) throws IOException {
-              HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
-              c.setConnectTimeout(15000);
-              c.setReadTimeout(15000);
-              try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[8192];
-                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
-                return out.toByteArray();
-              }
             }
 
             private void fetch(boolean manual) {
               if (refreshing) return;
               refreshing = true;
-              if (manual) {
-                spinner.setVisibility(View.VISIBLE);
-                spinner.setAlpha(1f);
-                spinner.setTranslationY(dp(40));
-              }
+              if (manual) slideSlot(dp(90));
+              long start = System.currentTimeMillis();
               pool.execute(() -> {
                 try {
                   String s = new String(download(BASE + "content.json?t=" + System.currentTimeMillis()), "UTF-8");
                   JSONArray fresh = parse(s);
                   if (fresh == null) throw new IOException("bad content");
+                  if (manual) Thread.sleep(Math.max(0, 1500 - (System.currentTimeMillis() - start)));
                   runOnUiThread(() -> {
                     boolean changed = !s.equals(prefs.getString("json", ""));
                     if (changed) {
@@ -211,6 +220,7 @@ jobs:
                       if (subject != null) subject = find(subjects, subject.optString("id"));
                       post = subject != null && post != null ? find(subject.optJSONArray("posts"), post.optString("id")) : null;
                       show(0);
+                      if (manual) setSlot(dp(90));
                     }
                     done(manual ? (changed ? "مطالب به‌روز شد" : "مطلب جدیدی نیست") : null);
                   });
@@ -330,6 +340,7 @@ jobs:
               press(back, this::onBackPressed);
               column.addView(back, wide());
               column.addView(text(title, 26, INK, true), wide());
+              column.addView(newSlot(), new LinearLayout.LayoutParams(-1, 0));
             }
 
             private void row(LinearLayout column, JSONObject owner, JSONObject item, int index) {
@@ -356,6 +367,7 @@ jobs:
               search.setPadding(dp(18), dp(14), dp(18), dp(14));
               search.setBackground(box(0xFFEFEAFB, 18));
               column.addView(search, wide());
+              column.addView(newSlot(), new LinearLayout.LayoutParams(-1, 0));
               LinearLayout list = new LinearLayout(this);
               list.setOrientation(LinearLayout.VERTICAL);
               column.addView(list);
