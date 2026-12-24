@@ -30,6 +30,15 @@ main img,main video{display:block;width:100%;margin:12px 0;border-radius:8px}
 #fab.on{background:#1b9e4b}
 dialog{width:min(92vw,480px);border:0;border-radius:20px}
 dialog textarea,dialog input{width:100%;margin:8px 0}
+@media (prefers-color-scheme:dark){
+:root{color-scheme:dark}
+body,#q,button,input,textarea,dialog,.editor{background:#15101f;color:#f4f1fa}
+#q,dialog,.card{background:#221a33}
+.card,.row,button,input,textarea,.editor,#q{border-color:#3a3050}
+.info small{color:#b3abc6}
+.txt span[style],.editor span[style]{background-color:#6d28d9!important}
+#fab{background:#007bef;color:#fff}#fab.on{background:#1b9e4b}
+}
 </style>
 </head>
 <body>
@@ -99,7 +108,7 @@ function clean(html) {
     const open = (a, b) => { out += a; close.unshift(b); };
     if (tag === 'B' || tag === 'STRONG' || st.fontWeight === 'bold' || st.fontWeight >= 600) open('<b>', '</b>');
     if (tag === 'U' || (st.textDecoration || '').includes('underline')) open('<u>', '</u>');
-    if (st.backgroundColor && !/transparent|rgba\(0, 0, 0, 0\)|rgb\(255, 255, 255\)/.test(st.backgroundColor)) open('<span style="background-color:#fff176">', '</span>');
+    if (st.backgroundColor && !/transparent|rgba\(0, 0, 0, 0\)|rgb\(255, 255, 255\)/.test(st.backgroundColor)) open('<span style="background-color:#d9b8ff">', '</span>');
     if (tag === 'BIG' || (tag === 'FONT' && n.size > 3)) open('<big><big>', '</big></big>');
     else if (tag === 'SMALL' || (tag === 'FONT' && n.size && n.size < 3)) open('<small>', '</small>');
     n.childNodes.forEach(walk);
@@ -110,7 +119,7 @@ function clean(html) {
 }
 // کدهای سریع: A بزرگ، # بولد، @ زیرخط، ! هایلایت
 function markup(html) {
-  const styles = {A: ['<big><big>', '</big></big>'], '#': ['<b>', '</b>'], '@': ['<u>', '</u>'], '!': ['<span style="background-color:#fff176">', '</span>']};
+  const styles = {A: ['<big><big>', '</big></big>'], '#': ['<b>', '</b>'], '@': ['<u>', '</u>'], '!': ['<span style="background-color:#d9b8ff">', '</span>']};
   const re = /(?<![A-Za-z])([A#@!]{1,4})(?=[^\sA#@!])(.*?[^\sA#@!])([A#@!]{1,4})(?![A-Za-z])/g;
   const key = c => [...c].sort().join('');
   const apply = text => text.replace(re, (all, a, inner, b) =>
@@ -124,11 +133,11 @@ function markup(html) {
 const plain = t => clean(el('div', {textContent: t}).innerHTML);
 function toolbar() {
   const run = (cmd, v) => { document.execCommand('styleWithCSS', false, false); document.execCommand(cmd, false, v); };
-  const marked = () => /255, 241, 118/.test(document.queryCommandValue('backColor'));
+  const marked = () => /217, 184, 255|109, 40, 217/.test(document.queryCommandValue('backColor'));
   const actions = [
     ['سوال', () => { run('fontSize', 5); if (!document.queryCommandState('bold')) run('bold'); if (!document.queryCommandState('underline')) run('underline'); }],
     ['B', () => run('bold')], ['زیرخط', () => run('underline')],
-    ['هایلایت', () => run('hiliteColor', marked() ? 'transparent' : '#fff176')],
+    ['هایلایت', () => run('hiliteColor', marked() ? 'transparent' : '#d9b8ff')],
     ['A+', () => run('fontSize', 5)], ['A−', () => run('fontSize', 2)],
     ['ساده', () => { run('removeFormat'); run('hiliteColor', 'transparent'); }]];
   return el('div', {className: 'tools'}, ...actions.map(([name, act]) => {
