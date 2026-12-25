@@ -1364,7 +1364,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '4.0' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '4.1' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -1840,6 +1840,9 @@ jobs:
 
             private void home(LinearLayout column) {
               if (dark) {
+                // عکس‌ها تا لبه‌های صفحه می‌رسند
+                column.setClipToPadding(false);
+                column.setPadding(dp(16), 0, dp(16), 0);
                 // عنوان و کادر تاریخ
                 int width = getResources().getDisplayMetrics().widthPixels;
                 int height = width * 540 / 1080;
@@ -1853,7 +1856,7 @@ jobs:
                 at.leftMargin = width * 300 / 1255;
                 at.topMargin = height * 440 / 627;
                 top.addView(date, at);
-                column.addView(top, bleed(-dp(16)));
+                column.addView(top, bleed(0));
                 top.setAlpha(0f);
                 top.animate().alpha(1f).setDuration(600);
               } else {
@@ -1919,7 +1922,6 @@ jobs:
                 // منظره‌ی شب پایین صفحه
                 column.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
                 LinearLayout.LayoutParams low = bleed(subjects.length() % 2 == 1 ? -dp(110) : dp(8));
-                low.bottomMargin = -dp(40);
                 column.addView(asset("footer.webp"), low);
               }
             }
