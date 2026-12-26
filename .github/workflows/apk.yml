@@ -2453,7 +2453,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '5.0' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '5.1' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -2485,6 +2485,9 @@ jobs:
           import android.os.Bundle;
           import android.os.Build;
           import android.os.SystemClock;
+          import android.os.ParcelFileDescriptor;
+          import android.graphics.pdf.PdfRenderer;
+          import android.content.pm.ActivityInfo;
           import android.app.Dialog;
           import android.net.ConnectivityManager;
           import android.net.NetworkCapabilities;
@@ -2514,6 +2517,7 @@ jobs:
             private SharedPreferences prefs;
             private FrameLayout root;
             private FrameLayout slot;
+            private final ExecutorService pdfThread = Executors.newSingleThreadExecutor();
             private ImageView slotGif;
             private ValueAnimator slotAnim;
             private boolean refreshing;
@@ -2775,7 +2779,7 @@ jobs:
                   o.inJustDecodeBounds = true;
                   BitmapFactory.decodeByteArray(data, 0, data.length, o);
                   o.inSampleSize = 1;
-                  while (o.outWidth / o.inSampleSize > 1400) o.inSampleSize *= 2;
+                  while (o.outWidth / o.inSampleSize > 1400 || o.outHeight / o.inSampleSize > 4000) o.inSampleSize *= 2;
                   o.inJustDecodeBounds = false;
                   Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length, o);
                   if (b == null) { file.delete(); return; }
@@ -2793,6 +2797,134 @@ jobs:
                   });
                 } catch (Exception e) { }
               });
+            }
+
+            // فایل فقط بار اول دانلود می‌شود و بعد بدون اینترنت هم باز می‌شود
+            private File saved(String address) throws IOException {
+              File file = new File(getFilesDir(), "f_" + UUID.nameUUIDFromBytes(address.getBytes()));
+              if (file.exists()) return file;
+              File part = new File(file.getPath() + "." + Thread.currentThread().getId());
+              URLConnection c = new URL(address).openConnection();
+              c.setConnectTimeout(15000);
+              c.setReadTimeout(30000);
+              try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+                byte[] buffer = new byte[16384];
+                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+              }
+              part.renameTo(file);
+              return file;
+            }
+
+            private void animated(String address, ImageView view) {
+              pool.execute(() -> {
+                try {
+                  Drawable d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(saved(address)));
+                  runOnUiThread(() -> {
+                    view.setImageDrawable(d);
+                    if (d instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) d).start();
+                  });
+                } catch (Exception e) { }
+              });
+            }
+
+            // پخش‌کننده‌ی تمام‌صفحه؛ با چرخاندن گوشی افقی می‌شود
+            private void play(String address) {
+              Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+              FrameLayout stage = new FrameLayout(this);
+              stage.setBackgroundColor(Color.BLACK);
+              VideoView video = new VideoView(this);
+              ProgressBar wait = new ProgressBar(this);
+              stage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+              stage.addView(wait, new FrameLayout.LayoutParams(dp(50), dp(50), Gravity.CENTER));
+              dialog.setContentView(stage);
+              MediaController controls = new MediaController(this);
+              controls.setAnchorView(video);
+              video.setMediaController(controls);
+              video.setOnPreparedListener(m -> { wait.setVisibility(View.GONE); video.start(); });
+              video.setOnErrorListener((m, what, extra) -> {
+                dialog.dismiss();
+                Toast.makeText(this, "پخش نشد؛ اینترنت یا لینک را بررسی کن", Toast.LENGTH_LONG).show();
+                return true;
+              });
+              dialog.setOnDismissListener(d -> {
+                video.stopPlayback();
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+              });
+              setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+              dialog.show();
+              video.setVideoURI(Uri.parse(address));
+            }
+
+            // صفحه‌های PDF پشت سر هم؛ فقط صفحه‌های نزدیک در حافظه می‌مانند
+            private View pdf(String address) {
+              LinearLayout holder = new LinearLayout(this);
+              holder.setOrientation(LinearLayout.VERTICAL);
+              TextView status = text("در حال دریافت PDF…", 15, GRAY, false);
+              status.setGravity(Gravity.CENTER);
+              holder.addView(status, wide());
+              pool.execute(() -> {
+                try {
+                  PdfRenderer reader = new PdfRenderer(ParcelFileDescriptor.open(saved(address), ParcelFileDescriptor.MODE_READ_ONLY));
+                  int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(32), 1400);
+                  int[] heights = new int[reader.getPageCount()];
+                  for (int n = 0; n < heights.length; n++) {
+                    try (PdfRenderer.Page page = reader.openPage(n)) { heights[n] = width * page.getHeight() / page.getWidth(); }
+                  }
+                  runOnUiThread(() -> pages(holder, reader, width, heights));
+                } catch (Exception e) {
+                  runOnUiThread(() -> status.setText("PDF دریافت نشد؛ اینترنت یا لینک را بررسی کن"));
+                }
+              });
+              return holder;
+            }
+
+            private void pages(LinearLayout holder, PdfRenderer reader, int width, int[] heights) {
+              if (!holder.isAttachedToWindow()) { reader.close(); return; }
+              holder.removeAllViews();
+              ImageView[] views = new ImageView[heights.length];
+              for (int n = 0; n < views.length; n++) {
+                views[n] = new ImageView(this);
+                views[n].setBackgroundColor(Color.WHITE);
+                views[n].setScaleType(ImageView.ScaleType.FIT_XY);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, heights[n]);
+                p.bottomMargin = dp(8);
+                holder.addView(views[n], p);
+              }
+              ViewTreeObserver.OnScrollChangedListener update = () -> {
+                int screen = getResources().getDisplayMetrics().heightPixels;
+                int[] at = new int[2];
+                for (int n = 0; n < views.length; n++) {
+                  ImageView view = views[n];
+                  int index = n;
+                  view.getLocationOnScreen(at);
+                  boolean near = at[1] < screen * 2 && at[1] + heights[n] > -screen;
+                  if (!near) {
+                    view.setImageDrawable(null);
+                    view.setTag(null);
+                  } else if (view.getTag() == null) {
+                    view.setTag(true);
+                    pdfThread.execute(() -> {
+                      try {
+                        Bitmap picture = Bitmap.createBitmap(width, heights[index], Bitmap.Config.ARGB_8888);
+                        picture.eraseColor(Color.WHITE);
+                        try (PdfRenderer.Page page = reader.openPage(index)) {
+                          page.render(picture, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                        }
+                        runOnUiThread(() -> { if (view.getTag() != null) view.setImageBitmap(picture); });
+                      } catch (Exception e) { }
+                    });
+                  }
+                }
+              };
+              holder.getViewTreeObserver().addOnScrollChangedListener(update);
+              holder.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                public void onViewAttachedToWindow(View v) { }
+                public void onViewDetachedFromWindow(View v) {
+                  v.getViewTreeObserver().removeOnScrollChangedListener(update);
+                  pdfThread.execute(reader::close);
+                }
+              });
+              holder.post(update::onScrollChanged);
             }
 
             private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -3209,11 +3341,21 @@ jobs:
                   t.setBackground(box(CARD, 18));
                   t.setElevation(dp(2));
                   view = t;
+                } else if (value.matches("(?i).*\\.(mp4|webm|mkv|3gp)(\\?.*)?")) {
+                  TextView button = text("▶  " + b.optString("label"), 17, Color.WHITE, true);
+                  button.setGravity(Gravity.CENTER);
+                  button.setPadding(dp(16), dp(60), dp(16), dp(60));
+                  button.setBackground(box(0xFF1B1030, 18));
+                  press(button, () -> play(value));
+                  view = button;
+                } else if (value.matches("(?i).*\\.pdf(\\?.*)?")) {
+                  view = pdf(value);
                 } else if (value.matches("(?i).*\\.(jpe?g|png|webp|gif)(\\?.*)?")) {
                   ImageView picture = new ImageView(this);
                   picture.setAdjustViewBounds(true);
                   picture.setMinimumHeight(dp(120));
-                  image(value, picture);
+                  if (Build.VERSION.SDK_INT >= 28 && value.matches("(?i).*\\.gif(\\?.*)?")) animated(value, picture);
+                  else image(value, picture);
                   view = picture;
                 } else {
                   TextView button = text("⬇ " + b.optString("label"), 17, Color.WHITE, true);
