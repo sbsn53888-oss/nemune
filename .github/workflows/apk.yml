@@ -2504,8 +2504,10 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId '__APPID__'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '6.0' }
+            defaultConfig { applicationId '__APPID__'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '6.1' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
+            buildTypes { release { signingConfig signingConfigs.debug } }
+            lint { checkReleaseBuilds false }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
           EOF
@@ -3493,8 +3495,8 @@ jobs:
           }
           EOF
           sed -i "s|__NAME__|$NAME|g; s|__BASE__|$BASE|g; s|__APPID__|$APPID|g" build.gradle src/main/AndroidManifest.xml src/main/java/ir/darsnameh/app/*.java
-      - run: gradle assembleDebug --no-daemon
+      - run: gradle assembleRelease --no-daemon
       - uses: actions/upload-artifact@v6
         with:
           name: darsnameh-apk
-          path: build/outputs/apk/debug/*.apk
+          path: build/outputs/apk/release/*.apk
