@@ -2453,7 +2453,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '5.2' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '5.3' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -2461,6 +2461,8 @@ jobs:
           cat > src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
             <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
             <application android:label="نمونه سوالات" android:supportsRtl="true"
                 android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -2471,8 +2473,67 @@ jobs:
                   <category android:name="android.intent.category.LAUNCHER"/>
                 </intent-filter>
               </activity>
+              <service android:name=".NoticeJob" android:permission="android.permission.BIND_JOB_SERVICE"/>
             </application>
           </manifest>
+          EOF
+          cat > src/main/java/ir/darsnameh/app/NoticeJob.java <<'EOF'
+          package ir.darsnameh.app;
+
+          import android.app.*;
+          import android.app.job.*;
+          import android.content.*;
+          import android.os.Build;
+          import org.json.JSONObject;
+          import java.io.*;
+          import java.net.*;
+
+          // هر چند وقت یک بار فایل notice.json را می‌خواند و اعلان تازه را نشان می‌دهد
+          public class NoticeJob extends JobService {
+            @Override public boolean onStartJob(JobParameters params) {
+              new Thread(() -> { check(this); jobFinished(params, false); }).start();
+              return true;
+            }
+
+            @Override public boolean onStopJob(JobParameters params) { return true; }
+
+            static void schedule(Context c) {
+              JobScheduler s = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+              if (s.getPendingJob(1) != null) return;
+              s.schedule(new JobInfo.Builder(1, new ComponentName(c, NoticeJob.class))
+                  .setPeriodic(15 * 60 * 1000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build());
+            }
+
+            static synchronized void check(Context c) {
+              try {
+                URLConnection link = new URL(MainActivity.BASE + "notice.json?t=" + System.currentTimeMillis()).openConnection();
+                link.setConnectTimeout(15000);
+                link.setReadTimeout(15000);
+                StringBuilder body = new StringBuilder();
+                try (BufferedReader in = new BufferedReader(new InputStreamReader(link.getInputStream(), "UTF-8"))) {
+                  for (String line; (line = in.readLine()) != null; ) body.append(line);
+                }
+                JSONObject notice = new JSONObject(body.toString());
+                long id = notice.getLong("id");
+                String text = notice.getString("text");
+                SharedPreferences prefs = c.getSharedPreferences("app", Context.MODE_PRIVATE);
+                NotificationManager manager = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (id <= prefs.getLong("notice", 0) || !manager.areNotificationsEnabled()) return;
+                prefs.edit().putLong("notice", id).apply();
+                // اعلان‌های قدیمی‌تر از سه روز به نصب تازه نشان داده نمی‌شوند
+                if (System.currentTimeMillis() - id > 3 * 86400000L) return;
+                Notification.Builder builder;
+                if (Build.VERSION.SDK_INT >= 26) {
+                  manager.createNotificationChannel(new NotificationChannel("news", "اعلان‌ها", NotificationManager.IMPORTANCE_HIGH));
+                  builder = new Notification.Builder(c, "news");
+                } else builder = new Notification.Builder(c);
+                PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+                manager.notify(1, builder.setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle("نمونه سوالات")
+                    .setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setColor(0xFF6D28D9).setContentIntent(open).setAutoCancel(true).build());
+              } catch (Exception e) { }
+            }
+          }
           EOF
           cat > src/main/java/ir/darsnameh/app/MainActivity.java <<'EOF'
           package ir.darsnameh.app;
@@ -2545,6 +2606,8 @@ jobs:
               show(0);
               fetch(false);
               root.postDelayed(this::checkVpn, 2300);
+              NoticeJob.schedule(this);
+              if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 1);
             }
 
             private ImageView gif() {
@@ -2700,6 +2763,10 @@ jobs:
                   .withEndAction(() -> ((ViewGroup) bar.getParent()).removeView(bar)), 3000);
             }
 
+            @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+              pool.execute(() -> NoticeJob.check(this));
+            }
+
             private void applyTheme() {
               BG = dark ? 0xFF000000 : Color.WHITE;
               CARD = dark ? 0xFF111111 : Color.WHITE;
@@ -2733,6 +2800,7 @@ jobs:
               refreshing = true;
               if (manual) slideSlot(dp(90));
               long start = System.currentTimeMillis();
+              pool.execute(() -> NoticeJob.check(this));
               pool.execute(() -> {
                 try {
                   String s = new String(download(BASE + "content.json?t=" + System.currentTimeMillis()), "UTF-8");
