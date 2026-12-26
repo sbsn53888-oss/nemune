@@ -2453,7 +2453,7 @@ jobs:
           android {
             namespace 'ir.darsnameh.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '5.1' }
+            defaultConfig { applicationId 'ir.darsnameh.app'; minSdk 24; targetSdk 34; versionCode((System.getenv('GITHUB_RUN_NUMBER') as int) + 100); versionName '5.2' }
             signingConfigs { debug { storeFile file('key.jks'); storePassword 'android'; keyAlias 'app'; keyPassword 'android' } }
           }
           tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -2485,6 +2485,7 @@ jobs:
           import android.os.Bundle;
           import android.os.Build;
           import android.os.SystemClock;
+          import android.webkit.WebView;
           import android.os.ParcelFileDescriptor;
           import android.graphics.pdf.PdfRenderer;
           import android.content.pm.ActivityInfo;
@@ -2830,29 +2831,22 @@ jobs:
             // پخش‌کننده‌ی تمام‌صفحه؛ با چرخاندن گوشی افقی می‌شود
             private void play(String address) {
               Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-              FrameLayout stage = new FrameLayout(this);
-              stage.setBackgroundColor(Color.BLACK);
-              VideoView video = new VideoView(this);
-              ProgressBar wait = new ProgressBar(this);
-              stage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-              stage.addView(wait, new FrameLayout.LayoutParams(dp(50), dp(50), Gravity.CENTER));
-              dialog.setContentView(stage);
-              MediaController controls = new MediaController(this);
-              controls.setAnchorView(video);
-              video.setMediaController(controls);
-              video.setOnPreparedListener(m -> { wait.setVisibility(View.GONE); video.start(); });
-              video.setOnErrorListener((m, what, extra) -> {
-                dialog.dismiss();
-                Toast.makeText(this, "پخش نشد؛ اینترنت یا لینک را بررسی کن", Toast.LENGTH_LONG).show();
-                return true;
-              });
+              WebView player = new WebView(this);
+              player.setBackgroundColor(Color.BLACK);
+              player.getSettings().setMediaPlaybackRequiresUserGesture(false);
+              String source = address.replace("&", "&amp;").replace("\"", "%22").replace("<", "%3C");
+              String html = "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                  + "<body style='margin:0;background:#000;height:100vh;display:flex;align-items:center'>"
+                  + "<video controls autoplay playsinline style='width:100%;max-height:100vh' src=\"" + source + "\"></video>";
+              player.loadDataWithBaseURL(BASE, html, "text/html", "UTF-8", null);
+              dialog.setContentView(player, new ViewGroup.LayoutParams(-1, -1));
               dialog.setOnDismissListener(d -> {
-                video.stopPlayback();
+                ((ViewGroup) player.getParent()).removeView(player);
+                player.destroy();
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
               });
               setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
               dialog.show();
-              video.setVideoURI(Uri.parse(address));
             }
 
             // صفحه‌های PDF پشت سر هم؛ فقط صفحه‌های نزدیک در حافظه می‌مانند
