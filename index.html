@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#ffffff">
-<title>نمونه سوالات</title>
+<title>دهم یار</title>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}
@@ -46,7 +46,8 @@ body,#q,button,input,textarea,dialog,.editor{background:#000;color:#fff}
 <button id="fab" aria-label="ویرایش">✎</button>
 <dialog><form method="dialog"><label></label><div id="field"></div><button value="ok">تأیید</button> <button value="no" formnovalidate>انصراف</button></form></dialog>
 <script>
-const TITLE = 'نمونه سوالات';
+const TITLE = ({haftom: 'هفتم یار', hashtom: 'هشتم یار', nohom: 'نهم یار'})[location.pathname.split('/')[1]] || 'دهم یار';
+document.title = TITLE;
 const $ = s => document.querySelector(s);
 const main = $('main'), fab = $('#fab');
 let data, editing = false, query = '';
