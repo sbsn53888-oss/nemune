@@ -173,6 +173,18 @@ const marks = () => { try { return JSON.parse(localStorage.marks) || []; } catch
 const header = (title, back, side) => el('header', {}, back ? el('a', {href: back, className: 'icon', textContent: '→', ariaLabel: 'برگشت'}) : el('span'), el('h1', {textContent: title}), side || el('span'));
 const row = p => el('a', {href: '#p-' + p.id, className: 'row'}, el('span', {textContent: p.title}), el('span', {textContent: '‹'}));
 
+async function notify() {
+  const text = await ask('متن اعلان');
+  if (!text) return;
+  const url = API.replace('content.json', 'notice.json');
+  const headers = {Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json'};
+  try {
+    const old = await fetch(url + '?t=' + Date.now(), {headers, cache: 'no-store'});
+    const sha = old.ok ? (await old.json()).sha : undefined;
+    const r = await fetch(url, {method: 'PUT', headers, body: JSON.stringify({message: 'notice', content: enc(JSON.stringify({id: Date.now(), text})), sha})});
+    alert(r.ok ? 'اعلان ثبت شد' : 'ارسال نشد: ' + r.status);
+  } catch (e) { alert('ارسال نشد؛ اینترنت را بررسی کن'); }
+}
 function home() {
   const results = el('div');
   const draw = () => {
@@ -190,7 +202,7 @@ function home() {
   const q = el('input', {id: 'q', type: 'search', placeholder: 'جستجوی نوشته…', value: query});
   q.oninput = () => { query = q.value.trim(); draw(); };
   draw();
-  return [header(TITLE), q, results, addName('کتاب جدید', (s, v) => s.push({id: uid(), name: v, cover: '', posts: []}))];
+  return [header(TITLE), q, results, addName('کتاب جدید', (s, v) => s.push({id: uid(), name: v, cover: '', posts: []})), editing && btn('🔔 ارسال اعلان', notify)];
 }
 function subject(s) {
   const list = all => all.find(x => x.id === s.id).posts;
